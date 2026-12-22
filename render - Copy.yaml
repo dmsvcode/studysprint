@@ -1,0 +1,35 @@
+# Render Blueprint for StudySprint (Frontend-Only Static Site)
+# Docs: https://render.com/docs/blueprint-spec
+# No backend server, PORT listener, build step, or secret environment variables are required.
+
+services:
+  - type: web
+    name: studysprint
+    runtime: static
+    buildCommand: ""
+    staticPublishPath: .
+    routes:
+      # Fallback rewrite so unknown paths serve the app instead of a 404.
+      # Render does not apply rewrites when a matching static file (CSS/JS/etc.) exists.
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: Referrer-Policy
+        value: strict-origin-when-cross-origin
+      - path: /index.html
+        name: Cache-Control
+        value: no-cache
+      - path: /css/*
+        name: Cache-Control
+        value: public, max-age=300
+      - path: /js/*
+        name: Cache-Control
+        value: public, max-age=300

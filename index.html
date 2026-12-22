@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudySprint — Student Study Planner</title>
+  <meta
+    name="description"
+    content="StudySprint helps students organize subjects, manage study tasks and exam dates, build a weekly revision plan, and track progress."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+
+  <div class="app-shell">
+    <!-- Mobile Top Bar -->
+    <header class="mobile-header" aria-label="Mobile header">
+      <button
+        type="button"
+        class="icon-btn"
+        id="mobile-menu-btn"
+        aria-label="Open navigation menu"
+        aria-controls="sidebar-nav"
+        aria-expanded="false"
+      >
+        <span data-icon="menu"></span>
+      </button>
+      <a href="#dashboard" class="brand brand--compact" data-nav="dashboard">
+        <span class="brand__mark" aria-hidden="true">
+          <span data-icon="sprint"></span>
+        </span>
+        <span class="brand__text">StudySprint</span>
+      </a>
+      <button
+        type="button"
+        class="btn btn--primary btn--sm"
+        id="mobile-quick-add-btn"
+        aria-label="Add new task"
+      >
+        <span data-icon="plus"></span>
+        <span>Task</span>
+      </button>
+    </header>
+
+    <!-- Backdrop for mobile drawer -->
+    <div class="sidebar-backdrop" id="sidebar-backdrop" hidden></div>
+
+    <!-- Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar-nav" aria-label="Primary navigation">
+      <div class="sidebar__top">
+        <a href="#dashboard" class="brand" data-nav="dashboard">
+          <span class="brand__mark" aria-hidden="true">
+            <span data-icon="sprint"></span>
+          </span>
+          <div>
+            <span class="brand__text">StudySprint</span>
+            <span class="brand__sub">Student Study Planner</span>
+          </div>
+        </a>
+        <button
+          type="button"
+          class="icon-btn sidebar__close"
+          id="sidebar-close-btn"
+          aria-label="Close navigation menu"
+        >
+          <span data-icon="x"></span>
+        </button>
+      </div>
+
+      <nav class="nav-list" aria-label="Main menu">
+        <a href="#dashboard" class="nav-item" data-nav="dashboard">
+          <span class="nav-item__icon" data-icon="dashboard"></span>
+          <span class="nav-item__label">Dashboard &amp; Settings</span>
+        </a>
+        <a href="#subjects-tasks" class="nav-item" data-nav="subjects-tasks">
+          <span class="nav-item__icon" data-icon="checkSquare"></span>
+          <span class="nav-item__label">Subjects &amp; Tasks</span>
+          <span class="nav-item__badge" id="nav-pending-badge" hidden>0</span>
+        </a>
+        <a href="#revision-plan" class="nav-item" data-nav="revision-plan">
+          <span class="nav-item__icon" data-icon="calendar"></span>
+          <span class="nav-item__label">Revision Planner</span>
+        </a>
+        <a href="#progress" class="nav-item" data-nav="progress">
+          <span class="nav-item__icon" data-icon="chart"></span>
+          <span class="nav-item__label">Progress Tracking</span>
+        </a>
+      </nav>
+
+      <div class="sidebar__footer">
+        <div class="storage-pill" title="Data is stored locally in your browser">
+          <span class="storage-pill__dot" aria-hidden="true"></span>
+          <span>Saved in browser storage</span>
+        </div>
+        <a href="#settings" class="profile-chip profile-chip--link" id="sidebar-profile-chip" data-route-link="settings" title="Open Profile & Settings">
+          <div class="profile-chip__avatar" id="sidebar-avatar" aria-hidden="true">S</div>
+          <div class="profile-chip__info">
+            <div class="profile-chip__name" id="sidebar-name">Student</div>
+            <div class="profile-chip__meta" id="sidebar-course">StudySprint Capstone</div>
+          </div>
+          <span class="profile-chip__gear" data-icon="settings" aria-hidden="true"></span>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <div class="main-wrapper">
+      <main id="main-content" class="main-content" tabindex="-1">
+        <!-- Active view renders here -->
+        <noscript>
+          <div class="card">
+            <h1>JavaScript is required</h1>
+            <p>Please enable JavaScript in your browser to use StudySprint.</p>
+          </div>
+        </noscript>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation (4 distinct modules) -->
+  <nav class="bottom-nav" aria-label="Quick navigation">
+    <a href="#dashboard" class="bottom-nav__item" data-nav="dashboard">
+      <span data-icon="dashboard"></span>
+      <span>Dashboard</span>
+    </a>
+    <a href="#subjects-tasks" class="bottom-nav__item" data-nav="subjects-tasks">
+      <span data-icon="checkSquare"></span>
+      <span>Tasks</span>
+    </a>
+    <a href="#revision-plan" class="bottom-nav__item" data-nav="revision-plan">
+      <span data-icon="calendar"></span>
+      <span>Planner</span>
+    </a>
+    <a href="#progress" class="bottom-nav__item" data-nav="progress">
+      <span data-icon="chart"></span>
+      <span>Progress</span>
+    </a>
+  </nav>
+
+  <!-- Modal Root -->
+  <div class="modal-overlay" id="modal-overlay" hidden>
+    <div
+      class="modal"
+      id="modal-dialog"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="modal-title"
+    >
+      <div class="modal__header">
+        <h2 class="modal__title" id="modal-title">Modal</h2>
+        <button type="button" class="icon-btn" id="modal-close-btn" aria-label="Close dialog">
+          <span data-icon="x"></span>
+        </button>
+      </div>
+      <div class="modal__body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Toast Notification Region -->
+  <div class="toast-container" id="toast-container" aria-live="polite" aria-atomic="true"></div>
+
+  <!-- Scripts loaded in dependency order so the app works both over HTTP and file:// -->
+  <script src="js/icons.js"></script>
+  <script src="js/utils.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/planner.js"></script>
+  <script src="js/charts.js"></script>
+  <script src="js/modals.js"></script>
+  <script src="js/views/dashboard.js"></script>
+  <script src="js/views/subjectsTasks.js"></script>
+  <script src="js/views/revisionPlanner.js"></script>
+  <script src="js/views/progress.js"></script>
+  <script src="js/views/settings.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
