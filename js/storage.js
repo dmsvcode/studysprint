@@ -23,8 +23,9 @@
     const base = createEmptyState();
     if (!raw || typeof raw !== 'object') return base;
 
-    return {
-      schemaVersion: 1,
+    const rawVersion = Number(raw.schemaVersion) || 1;
+    const migrated = {
+      schemaVersion: 2,
       hasSampleData: Boolean(raw.hasSampleData),
       sampleBannerDismissed: Boolean(raw.sampleBannerDismissed),
       profile: {
@@ -39,12 +40,29 @@
         dailyMinutes: Math.min(600, Math.max(30, Number(raw.preferences?.dailyMinutes) || 120)),
         sessionLengthMinutes: Math.min(120, Math.max(20, Number(raw.preferences?.sessionLengthMinutes) || 45)),
         weeklyGoalHours: Math.min(80, Math.max(1, Number(raw.preferences?.weeklyGoalHours) || 10)),
+        focusStudyMinutes: Math.min(120, Math.max(5, Number(raw.preferences?.focusStudyMinutes) || 25)),
+        focusBreakMinutes: Math.min(30, Math.max(1, Number(raw.preferences?.focusBreakMinutes) || 5)),
+        showMilestones: raw.preferences?.showMilestones !== false,
       },
       subjects: Array.isArray(raw.subjects) ? raw.subjects : [],
       tasks: Array.isArray(raw.tasks) ? raw.tasks : [],
       exams: Array.isArray(raw.exams) ? raw.exams : [],
       sessions: Array.isArray(raw.sessions) ? raw.sessions : [],
+      topics: Array.isArray(raw.topics) ? raw.topics : [],
+      reviewHistory: Array.isArray(raw.reviewHistory) ? raw.reviewHistory : [],
+      focusLogs: Array.isArray(raw.focusLogs) ? raw.focusLogs : [],
     };
+
+    // Non-destructive v1 -> v2 migration: only seed starter topics/reviews if the user
+    // was still using the unmodified sample dataset (never inject fake data into personal workspaces).
+    if (rawVersion < 2 && migrated.hasSampleData && migrated.topics.length === 0) {
+      const sample = createSampleState();
+      const validSubj = new Set(migrated.subjects.map((s) => s.id));
+      migrated.topics = sample.topics.filter((t) => validSubj.has(t.subjectId));
+      migrated.reviewHistory = sample.reviewHistory.filter((r) => validSubj.has(r.subjectId));
+    }
+
+    return migrated;
   }
 
   function isAvailable() {

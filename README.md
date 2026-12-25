@@ -24,30 +24,27 @@ Then open `http://localhost:8000` in your browser. (You can also use the VS Code
 
 ## Capstone Modules
 
-StudySprint is organized into **four distinct, separately accessible modules**, each with its own navigation link and dedicated page view (not combined onto one page):
+StudySprint is organized into **four distinct, separately accessible modules**, each with its own navigation link and dedicated page view (with clean sub-tabs inside each module):
 
 1. **Dashboard and Settings** (`#dashboard` / `#settings` — `js/views/dashboard.js`, `js/views/settings.js`)
    - Clean sub-tab switcher between **Dashboard** and **Settings** (plus a clickable profile chip in the sidebar to jump straight to Settings).
-   - **Dashboard:** Personalized greeting with today's date, quick-action buttons (**Add Task**, **Add Subject**, **View Study Plan**), summary cards (upcoming exams, pending tasks, completed tasks, weekly study hours vs. goal), today's study sessions (with inline completion toggle), upcoming deadlines, and a weekly planned vs. completed bar chart.
-   - **Settings:** Profile editor, study goal defaults, JSON backup export/import, and confirmation-protected options to remove sample data, reset demo data, or clear all saved data.
+   - **Dashboard:** Personalized greeting with today's date, quick-action buttons (**Add Task**, **Add Subject**, **Focus Mode**, **Study Plan**), summary cards, quick-tool cards (Spaced Repetition, Exam Readiness, Weekly Report, Study Milestones), today's study sessions, upcoming deadlines, and a weekly planned vs. completed bar chart.
+   - **Settings:** Profile editor, study goal defaults, optional Study Milestones toggle, JSON backup export/import, and confirmation-protected options to remove sample data, reset demo data, or clear all saved data.
 
-2. **Subjects and Tasks** (`#subjects-tasks` — `js/views/subjectsTasks.js`)
-   - Full create, edit, and delete support for subjects (with calm mint-harmonious accent colors) and study tasks.
-   - Each task stores a title, subject, due date, estimated duration, priority (`low` / `medium` / `high`), notes, and completion status.
-   - Live search plus filters for **subject**, **status** (including overdue), and **due date**, plus sorting.
-   - Overdue tasks are highlighted gently in soft warm amber so they stand out without feeling alarming.
+2. **Subjects and Tasks** (`#subjects-tasks` / `#confidence` — `js/views/subjectsTasks.js`, `js/views/confidence.js`)
+   - **Subjects & Tasks:** Full create, edit, and delete support for subjects (showing average confidence badges) and study tasks with live search, filters (**subject**, **status**, **due date**), sorting, and gentle overdue styling.
+   - **Confidence Tracker:** Record individual study topics, rate understanding from `1` (Needs work) to `5` (Solid grasp), view per-subject average confidence, and automatically boost revision priority for low-confidence topics.
 
-3. **Revision Planner** (`#revision-plan` — `js/views/revisionPlanner.js`, `js/planner.js`)
-   - Add, edit, and delete exams with subject, date, notes, and a days-remaining countdown.
-   - Configure available study days, approximate daily study time (with live weekly capacity updates), and preferred session block length.
-   - **Generate Weekly Plan** creates a *suggested* schedule that spreads study blocks across available days, respects your daily budget, and gives earlier exams and urgent tasks higher priority while preserving already-completed sessions.
-   - Switch between board (by day) and list views, mark sessions complete, edit/reschedule, add custom sessions, or delete them.
+3. **Revision Planner** (`#revision-plan` / `#spaced-repetition` / `#focus-mode` — `js/views/revisionPlanner.js`, `js/views/spacedRepetition.js`, `js/views/focusMode.js`, `js/planner.js`, `js/spacedRepetition.js`)
+   - **Weekly Plan & Adaptive Revision Planner:** Add/edit/delete exams, configure available days/time, detect **missed study sessions**, and click **Generate Revised Plan** to **preview** a non-overlapping suggested schedule (showing exact changes and reasons) before explicitly accepting or discarding it. Also surfaces upcoming spaced-repetition reviews right in the planner.
+   - **Spaced Repetition:** Review study topics and rate recall as **Hard**, **Okay**, or **Easy** to compute the next review date, update confidence, and store full review history.
+   - **Focus Mode:** Dedicated customizable study/break timer with **Start**, **Pause**, **Resume**, and **Reset**, presets (`25/5`, `45/10`, `50/10`), subject/task linking, wall-clock accuracy, and duplicate-proof logging straight into Progress Tracking.
 
-4. **Progress Tracking** (`#progress` — `js/views/progress.js`, `js/charts.js`)
-   - Date range selector (**This Week**, **Last Week**, **4 Weeks**, **All Time**).
-   - Accessible SVG donut chart for completed vs. pending vs. overdue tasks.
-   - Grouped bar chart comparing planned vs. completed study hours over the past 4 weeks.
-   - Per-subject progress bars showing task completion percentage and study hours.
+4. **Progress Tracking** (`#progress` / `#exam-readiness` / `#weekly-report` / `#milestones` — `js/views/progress.js`, `js/views/examReadiness.js`, `js/views/weeklyReport.js`, `js/views/milestones.js`, `js/charts.js`, `js/milestones.js`)
+   - **Overview:** Date-range selector, accessible SVG donut chart, 4-week grouped bar chart, and per-subject progress bars.
+   - **Exam Readiness:** Days until each exam, completed revision activities, remaining tasks/topics, and a transparent activity-based Preparation Indicator (explicitly *not* a guaranteed exam score).
+   - **Weekly Report:** Week-by-week summary of planned vs. completed time, completed tasks, missed sessions, subjects needing more attention, practical suggestions, and **Print / Save PDF** (`@media print`).
+   - **Milestones:** Optional encouraging badges and a calm 4-week study consistency tracker that never penalizes students for taking rest days.
 
 ---
 
@@ -59,17 +56,25 @@ StudySprint is organized into **four distinct, separately accessible modules**, 
 ├── js/
 │   ├── icons.js                # Inline SVG icons (no external icon CDN required)
 │   ├── utils.js                # Local-date helpers, formatting & HTML escaping
-│   ├── data.js                 # Schema constants & dynamic sample data generator
-│   ├── storage.js              # localStorage repository & backend replacement guide
-│   ├── planner.js              # Weekly revision schedule generator
+│   ├── data.js                 # Schema constants (v2) & dynamic sample data
+│   ├── storage.js              # localStorage repository & v1->v2 migration
+│   ├── spacedRepetition.js     # Hard/Okay/Easy recall & confidence helpers
+│   ├── milestones.js           # Optional encouraging badges & consistency logic
+│   ├── planner.js              # Adaptive non-overlapping revision planner
 │   ├── charts.js               # Accessible SVG charts (bar + donut)
 │   ├── modals.js               # Modal dialogs, confirm prompts & toasts
 │   ├── app.js                  # Hash router, state controller & CRUD modals
 │   └── views/
 │       ├── dashboard.js
 │       ├── subjectsTasks.js
+│       ├── confidence.js
 │       ├── revisionPlanner.js
+│       ├── spacedRepetition.js
+│       ├── focusMode.js
 │       ├── progress.js
+│       ├── examReadiness.js
+│       ├── weeklyReport.js
+│       ├── milestones.js
 │       └── settings.js
 ├── render.yaml                 # Render Static Site deployment blueprint
 └── README.md
@@ -79,7 +84,7 @@ StudySprint is organized into **four distinct, separately accessible modules**, 
 
 ## Where Data Is Stored
 
-All data is stored locally in the browser using **`localStorage`** under the key `studysprint_state_v1`. On first launch, realistic sample data (relative to today's date) is loaded automatically so every module can be demonstrated immediately.
+All data is stored locally in the browser using **`localStorage`** under the key `studysprint_state_v1` (schema version `2`). Existing v1 browser data is automatically migrated in place without deleting any subjects, tasks, exams, sessions, profile, or preferences. On first launch, realistic sample data (relative to today's date) is loaded automatically so every module and enhancement can be demonstrated immediately.
 
 ### Replacing Local Storage with a Backend Later
 

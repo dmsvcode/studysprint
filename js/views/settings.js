@@ -18,7 +18,9 @@
       state.subjects.filter((s) => s.isSample).length +
       state.tasks.filter((t) => t.isSample).length +
       state.exams.filter((e) => e.isSample).length +
-      state.sessions.filter((s) => s.isSample).length;
+      state.sessions.filter((s) => s.isSample).length +
+      (state.topics || []).filter((t) => t.isSample).length +
+      (state.reviewHistory || []).filter((r) => r.isSample).length;
 
     container.innerHTML = `
       <div class="module-topbar">
@@ -128,7 +130,16 @@
             <div class="info-tile__label">Study Sessions</div>
             <div class="info-tile__val">${state.sessions.length}</div>
           </div>
+          <div class="info-tile">
+            <div class="info-tile__label">Topics &amp; Reviews</div>
+            <div class="info-tile__val">${(state.topics || []).length} / ${(state.reviewHistory || []).length}</div>
+          </div>
         </div>
+
+        <label class="toggle-pill mb-3" style="margin-bottom:14px;">
+          <input type="checkbox" id="settings-toggle-milestones" ${state.preferences.showMilestones !== false ? 'checked' : ''} />
+          <span>Show optional Study Milestones badges</span>
+        </label>
 
         <div class="flex flex-wrap gap-2">
           <button type="button" class="btn btn--secondary" data-set-action="export">${icon('download')} Export Backup (JSON)</button>
@@ -152,7 +163,7 @@
           <div class="notice-banner__body">
             <strong>Current Scope &amp; Limitations (Capstone Edition)</strong>
             <ul class="limitation-list">
-              <li>All study data is saved locally in your browser via <code>localStorage</code> and persists across page refreshes on this device.</li>
+              <li>All study data (including subjects, tasks, exams, sessions, spaced-repetition topics, review history, and focus logs) is saved locally in your browser via <code>localStorage</code> and persists across refreshes on this device. Existing v1 saved data is automatically migrated without deleting records.</li>
               <li>Clearing browser site data or switching devices/browsers will not carry your items over automatically.</li>
               <li>Real user accounts, cloud synchronization, email reminders, and push notifications are <strong>not</strong> implemented in this static version.</li>
               <li>To connect a backend later, replace <code>load()</code> and <code>save()</code> inside <code>js/storage.js</code> with REST API calls (never store secrets in frontend code).</li>
@@ -211,6 +222,16 @@
         state.preferences.sessionLengthMinutes = Number(prefsForm.sessionLengthMinutes.value) || 45;
         ctx.commit({ rerender: true });
         ui.toast('Study defaults updated.', 'success');
+      });
+    }
+
+    // Optional milestones toggle
+    const msToggle = container.querySelector('#settings-toggle-milestones');
+    if (msToggle) {
+      msToggle.addEventListener('change', (e) => {
+        state.preferences.showMilestones = e.target.checked;
+        ctx.commit({ rerender: false });
+        ui.toast(e.target.checked ? 'Study Milestones enabled.' : 'Study Milestones hidden.', 'info');
       });
     }
 

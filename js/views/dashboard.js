@@ -197,7 +197,8 @@
         <div class="welcome-hero__actions">
           <button type="button" class="btn btn--primary" data-dash-action="add-task">${icon('plus')} Add Task</button>
           <button type="button" class="btn btn--secondary" data-dash-action="add-subject">${icon('book')} Add Subject</button>
-          <button type="button" class="btn btn--soft" data-nav-go="revision-plan">${icon('calendar')} View Study Plan</button>
+          <button type="button" class="btn btn--soft" data-nav-go="focus-mode">${icon('timer')} Focus Mode</button>
+          <button type="button" class="btn btn--soft" data-nav-go="revision-plan">${icon('calendar')} Study Plan</button>
         </div>
       </section>
 
@@ -248,6 +249,52 @@
             <span style="display:block;margin-top:4px;">${goalPct}% of ${state.preferences.weeklyGoalHours}h weekly goal</span>
           </div>
         </article>
+      </section>
+
+      <section class="grid-quick-tools" aria-label="Study tools overview">
+        <button type="button" class="tool-card" data-nav-go="spaced-repetition">
+          <span class="stat-card__icon stat-card__icon--accent">${icon('brain')}</span>
+          <div style="text-align:left;min-width:0;">
+            <div class="font-semibold">Spaced Repetition</div>
+            <div class="text-muted text-sm">${(state.topics || []).filter((t) => !t.nextReviewDate || t.nextReviewDate <= today).length} topic review(s) due today</div>
+          </div>
+          <span class="tool-card__arrow">${icon('arrowRight')}</span>
+        </button>
+        <button type="button" class="tool-card" data-nav-go="exam-readiness">
+          <span class="stat-card__icon">${icon('graduation')}</span>
+          <div style="text-align:left;min-width:0;">
+            <div class="font-semibold">Exam Readiness</div>
+            <div class="text-muted text-sm">${upcomingExams.length} upcoming exam${upcomingExams.length === 1 ? '' : 's'} tracked</div>
+          </div>
+          <span class="tool-card__arrow">${icon('arrowRight')}</span>
+        </button>
+        <button type="button" class="tool-card" data-nav-go="weekly-report">
+          <span class="stat-card__icon">${icon('clipboard')}</span>
+          <div style="text-align:left;min-width:0;">
+            <div class="font-semibold">Weekly Report</div>
+            <div class="text-muted text-sm">Summary &amp; PDF export</div>
+          </div>
+          <span class="tool-card__arrow">${icon('arrowRight')}</span>
+        </button>
+        ${
+          state.preferences.showMilestones !== false
+            ? `<button type="button" class="tool-card" data-nav-go="milestones">
+                <span class="stat-card__icon stat-card__icon--accent">${icon('award')}</span>
+                <div style="text-align:left;min-width:0;">
+                  <div class="font-semibold">Study Milestones</div>
+                  <div class="text-muted text-sm">${global.StudySprint.milestones.evaluateMilestones(state).earnedCount} badges earned</div>
+                </div>
+                <span class="tool-card__arrow">${icon('arrowRight')}</span>
+              </button>`
+            : `<button type="button" class="tool-card" data-nav-go="confidence">
+                <span class="stat-card__icon">${icon('gauge')}</span>
+                <div style="text-align:left;min-width:0;">
+                  <div class="font-semibold">Topic Confidence</div>
+                  <div class="text-muted text-sm">${(state.topics || []).length} topics rated</div>
+                </div>
+                <span class="tool-card__arrow">${icon('arrowRight')}</span>
+              </button>`
+        }
       </section>
 
       <section class="grid-dashboard">

@@ -200,6 +200,7 @@
               const sTasks = state.tasks.filter((t) => t.subjectId === subj.id);
               const done = sTasks.filter((t) => t.completed).length;
               const pct = sTasks.length ? Math.round((done / sTasks.length) * 100) : 0;
+              const conf = global.StudySprint.sr.getSubjectConfidenceSummary(state, subj.id);
               return `
                 <article class="subject-card" style="border-top: 3px solid ${escapeHtml(subj.color)};">
                   <div class="subject-card__top">
@@ -220,7 +221,11 @@
                   </div>
                   <div class="subject-card__stats">
                     <span>${done} / ${sTasks.length} tasks done</span>
-                    <span class="font-semibold">${pct}%</span>
+                    ${
+                      conf.meta
+                        ? `<span class="badge" style="background:${conf.meta.bg};color:${conf.meta.color};padding:2px 7px;font-size:0.72rem;">Conf ${conf.avg.toFixed(1)}/5</span>`
+                        : `<span class="font-semibold">${pct}%</span>`
+                    }
                   </div>
                 </article>
               `;
@@ -235,9 +240,16 @@
         </div>`;
 
     container.innerHTML = `
+      <div class="module-topbar">
+        <span class="module-topbar__eyebrow">Module 2 · Subjects &amp; Tasks</span>
+        <div class="module-tabs" role="tablist" aria-label="Subjects and Tasks views">
+          <button type="button" class="module-tab is-active" role="tab" aria-selected="true" data-go-tab="subjects-tasks">${icon('checkSquare')} Subjects &amp; Tasks</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go-tab="confidence">${icon('gauge')} Confidence Tracker</button>
+        </div>
+      </div>
+
       <header class="page-header">
         <div>
-          <p class="page-header__eyebrow">Module 2</p>
           <h1 class="page-header__title">Subjects &amp; Tasks</h1>
           <p class="page-header__subtitle">Organize your courses, capture study tasks with due dates and priorities, and check items off as you go.</p>
         </div>
@@ -346,6 +358,11 @@
         </div>
       </section>
     `;
+
+    // Wire sub-tab navigation
+    container.querySelectorAll('[data-go-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => ctx.navigate(btn.getAttribute('data-go-tab')));
+    });
 
     // Wire subject actions
     container.querySelectorAll('[data-st-action="add-subject"]').forEach((btn) => {

@@ -96,9 +96,18 @@
     const hasAnyData = state.tasks.length > 0 || state.sessions.length > 0;
 
     container.innerHTML = `
+      <div class="module-topbar">
+        <span class="module-topbar__eyebrow">Module 4 · Progress Tracking</span>
+        <div class="module-tabs" role="tablist" aria-label="Progress Tracking views">
+          <button type="button" class="module-tab is-active" role="tab" aria-selected="true" data-go="progress">${icon('chart')} Overview</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go="exam-readiness">${icon('graduation')} Exam Readiness</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go="weekly-report">${icon('clipboard')} Weekly Report</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go="milestones">${icon('award')} Milestones</button>
+        </div>
+      </div>
+
       <header class="page-header">
         <div>
-          <p class="page-header__eyebrow">Module 4</p>
           <h1 class="page-header__title">Progress Tracking</h1>
           <p class="page-header__subtitle">Track completed tasks, planned vs. finished study hours, and subject-by-subject momentum.</p>
         </div>

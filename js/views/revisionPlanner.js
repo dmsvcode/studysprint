@@ -1,8 +1,9 @@
 /**
- * StudySprint — Module 3: Exams & Revision Planner View
- * Manages upcoming exams, study availability settings, auto-generated weekly
- * revision plans (prioritizing earlier exams and upcoming deadlines), plus
- * manual session creation, editing/rescheduling, completion toggle, and deletion.
+ * StudySprint — Module 3: Exams & Adaptive Revision Planner View
+ * Manages upcoming exams, study availability, missed session detection,
+ * non-overlapping weekly plans, adaptive revision preview (review & accept
+ * changes before replacing the existing plan), and upcoming spaced-repetition
+ * reviews.
  */
 (function (global) {
   'use strict';
@@ -24,17 +25,24 @@
     DAY_NAMES_SHORT,
     WEEK_DAY_ORDER,
   } = global.StudySprint.utils;
-  const { generateWeeklyPlan } = global.StudySprint.planner;
+  const { generateAdaptivePlan, getMissedSessions } = global.StudySprint.planner;
+  const { getDueStatus, getConfidenceMeta } = global.StudySprint.sr;
   const ui = global.StudySprint.ui;
 
   let selectedWeekStart = startOfWeekISO(todayISO());
   let layoutMode = 'board'; // 'board' | 'list'
+  let pendingProposal = null; // { weekStart, weekSet, result }
 
-  function renderSessionCard(s, helpers) {
+  function isMissed(session, today) {
+    return !session.completed && Boolean(session.date) && session.date < today;
+  }
+
+  function renderSessionCard(s, helpers, today) {
     const subj = helpers.getSubject(s.subjectId);
     const color = subj ? subj.color : '#1b5e43';
+    const missed = isMissed(s, today);
     return `
-      <article class="session-card ${s.completed ? 'is-completed' : ''}" style="border-left-color:${escapeHtml(color)};">
+      <article class="session-card ${s.completed ? 'is-completed' : ''} ${missed ? 'is-missed' : ''}" style="border-left-color:${missed ? 'var(--warn-dot)' : escapeHtml(color)};">
         <div class="session-card__top">
           <div class="session-card__topic">${escapeHtml(s.topic)}</div>
           <button
@@ -51,7 +59,10 @@
             ${escapeHtml(subj ? subj.name : 'General')}
           </span>
           <span class="meta-inline">${icon('clock')} ${formatDuration(s.durationMinutes)}</span>
+          ${missed ? '<span class="badge badge--overdue" style="padding:1px 6px;font-size:0.68rem;">Missed</span>' : ''}
+          ${s.source === 'focus' ? '<span class="badge badge--today" style="padding:1px 6px;font-size:0.68rem;">Focus</span>' : ''}
         </div>
+        ${s.timeSlot ? `<div class="session-slot">${escapeHtml(s.timeSlot)}</div>` : ''}
         ${s.reason ? `<div class="text-muted" style="font-size:0.73rem;">${escapeHtml(s.reason)}</div>` : ''}
         <div class="session-card__actions">
           <button type="button" class="btn btn--ghost btn--sm" style="padding:4px 8px;font-size:0.75rem;" data-edit-session="${escapeHtml(s.id)}">
@@ -62,6 +73,98 @@
           </button>
         </div>
       </article>
+    `;
+  }
+
+  function renderProposalPanel(proposal, helpers) {
+    const { result, weekStart } = proposal;
+    const changeBadge = (type) => {
+      if (type === 'rescheduled') return '<span class="badge badge--overdue">Rescheduled missed</span>';
+      if (type === 'added-review') return '<span class="badge badge--today">Spaced review</span>';
+      if (type === 'prioritized-exam') return '<span class="badge badge--done">Exam priority</span>';
+      return '<span class="badge badge--priority-low">Scheduled</span>';
+    };
+
+    const grouped = {};
+    result.sessions.forEach((s) => {
+      if (!grouped[s.date]) grouped[s.date] = [];
+      grouped[s.date].push(s);
+    });
+
+    const dayTotalsSummary = Object.keys(grouped)
+      .sort()
+      .map((iso) => {
+        const total = grouped[iso].reduce((a, b) => a + (Number(b.durationMinutes) || 0), 0);
+        return `<span class="badge badge--priority-low">${escapeHtml(formatShortDate(iso))}: ${formatDuration(total)} / ${formatDuration(result.dailyBudget)}</span>`;
+      })
+      .join(' ');
+
+    return `
+      <section class="card proposal-card" id="adaptive-proposal-panel" aria-labelledby="proposal-heading">
+        <div class="card__header">
+          <div>
+            <h2 class="card__title" id="proposal-heading">${icon('sparkles')} Suggested Revised Plan — Review Changes</h2>
+            <p class="card__subtitle">
+              For ${escapeHtml(formatWeekRange(weekStart))}. Nothing has been replaced yet — inspect what changed and accept when ready.
+            </p>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <button type="button" class="btn btn--secondary btn--sm" data-proposal-action="discard">Discard</button>
+            <button type="button" class="btn btn--primary btn--sm" data-proposal-action="accept">${icon('check')} Accept Revised Plan</button>
+          </div>
+        </div>
+
+        <div class="proposal-stats mb-3">
+          <span class="badge badge--done">${result.keptCount} completed session${result.keptCount === 1 ? '' : 's'} preserved</span>
+          <span class="badge badge--overdue">${result.missedCarriedIds.length} missed session${result.missedCarriedIds.length === 1 ? '' : 's'} carried forward</span>
+          <span class="badge badge--today">${result.sessions.length} suggested non-overlapping session${result.sessions.length === 1 ? '' : 's'}</span>
+          <span class="badge badge--priority-low">${result.existingWeekIncompleteCount} existing uncompleted slot${result.existingWeekIncompleteCount === 1 ? '' : 's'} replaced</span>
+        </div>
+
+        <div class="mb-3">
+          <div class="form-label mb-2">Daily load check (never exceeds ${formatDuration(result.dailyBudget)}/day)</div>
+          <div class="flex flex-wrap gap-2">${dayTotalsSummary || '<span class="text-muted text-sm">No sessions fit in this week.</span>'}</div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Change</th>
+                <th>Session / Topic</th>
+                <th>Subject</th>
+                <th>New Slot</th>
+                <th>Why it changed / Priority reason</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${result.changes
+                .map((ch) => {
+                  const subj = helpers.getSubject(ch.subjectId);
+                  return `
+                    <tr>
+                      <td>${changeBadge(ch.type)}</td>
+                      <td class="font-semibold">${escapeHtml(ch.topic)}</td>
+                      <td>${escapeHtml(subj ? subj.name : 'General')}</td>
+                      <td>
+                        ${ch.fromDate ? `<span class="text-muted" style="font-size:0.78rem;">${escapeHtml(formatShortDate(ch.fromDate))} →</span> ` : ''}
+                        <strong>${escapeHtml(formatShortDate(ch.toDate))}</strong>
+                        ${ch.timeSlot ? `<div class="text-muted" style="font-size:0.76rem;">${escapeHtml(ch.timeSlot)} (${formatDuration(ch.durationMinutes)})</div>` : ''}
+                      </td>
+                      <td class="text-secondary text-sm">${escapeHtml(ch.reason)}</td>
+                    </tr>
+                  `;
+                })
+                .join('')}
+            </tbody>
+          </table>
+        </div>
+        ${
+          result.unscheduledCount > 0
+            ? `<p class="form-hint mt-2">${result.unscheduledCount} extra lower-priority item${result.unscheduledCount === 1 ? '' : 's'} did not fit within this week's available time and can be planned next week.</p>`
+            : ''
+        }
+      </section>
     `;
   }
 
@@ -76,12 +179,20 @@
     const examsSorted = [...state.exams].sort((a, b) => a.date.localeCompare(b.date));
     const weekSessions = state.sessions
       .filter((s) => weekSet.has(s.date))
-      .sort((a, b) => a.date.localeCompare(b.date) || Number(a.completed) - Number(b.completed));
+      .sort((a, b) => a.date.localeCompare(b.date) || (a.timeSlot || '').localeCompare(b.timeSlot || '') || Number(a.completed) - Number(b.completed));
 
+    const missedAll = getMissedSessions(state, { daysBack: 14 });
     const totalWeekPlanned = weekSessions.reduce((sum, s) => sum + (Number(s.durationMinutes) || 0), 0);
     const totalWeekCompleted = weekSessions
       .filter((s) => s.completed)
       .reduce((sum, s) => sum + (Number(s.durationMinutes) || 0), 0);
+
+    // Upcoming spaced repetition reviews inside the planner
+    const dueReviews = (state.topics || [])
+      .map((t) => ({ topic: t, due: getDueStatus(t, today), conf: getConfidenceMeta(t.confidence) }))
+      .filter((x) => x.due.daysDiff <= 3)
+      .sort((a, b) => (a.topic.nextReviewDate || '').localeCompare(b.topic.nextReviewDate || ''))
+      .slice(0, 4);
 
     const examsHtml = examsSorted.length
       ? `<div class="item-list">
@@ -158,7 +269,7 @@
                 }
                 ${
                   daySess.length
-                    ? daySess.map((s) => renderSessionCard(s, helpers)).join('')
+                    ? daySess.map((s) => renderSessionCard(s, helpers, today)).join('')
                     : `<div class="day-rest-note">${isAvail ? 'No sessions yet' : 'Off day'}</div>`
                 }
               </div>
@@ -174,8 +285,9 @@
             .map((s) => {
               const subj = helpers.getSubject(s.subjectId);
               const color = subj ? subj.color : '#1b5e43';
+              const missed = isMissed(s, today);
               return `
-                <article class="task-row ${s.completed ? 'is-completed' : ''}">
+                <article class="task-row ${s.completed ? 'is-completed' : ''} ${missed ? 'is-overdue' : ''}">
                   <button
                     type="button"
                     class="check-circle ${s.completed ? 'is-checked' : ''}"
@@ -188,7 +300,9 @@
                     <div class="task-row__meta">
                       <span class="badge badge--subject" style="background:${hexToRgba(color, 0.12)}; color:${color};">${escapeHtml(subj ? subj.name : 'General')}</span>
                       <span class="meta-inline">${icon('calendar')} ${escapeHtml(formatDayMonth(s.date))}</span>
+                      ${s.timeSlot ? `<span class="meta-inline">${escapeHtml(s.timeSlot)}</span>` : ''}
                       <span class="meta-inline">${icon('clock')} ${formatDuration(s.durationMinutes)}</span>
+                      ${missed ? '<span class="badge badge--overdue">Missed</span>' : ''}
                       ${s.completed ? '<span class="badge badge--done">Completed</span>' : ''}
                     </div>
                   </div>
@@ -204,29 +318,55 @@
       : `<div class="empty-state">
           <div class="empty-state__icon">${icon('calendar')}</div>
           <div class="empty-state__title">No sessions planned for this week</div>
-          <div class="empty-state__text">Click "Generate Weekly Plan" to automatically build a suggested schedule, or add a custom session.</div>
+          <div class="empty-state__text">Click "Generate Revised Plan" to preview a suggested, non-overlapping schedule, or add a custom session.</div>
         </div>`;
 
     container.innerHTML = `
+      <div class="module-topbar">
+        <span class="module-topbar__eyebrow">Module 3 · Revision Planner</span>
+        <div class="module-tabs" role="tablist" aria-label="Revision Planner views">
+          <button type="button" class="module-tab is-active" role="tab" aria-selected="true" data-go-tab="revision-plan">${icon('calendar')} Weekly Plan</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go-tab="spaced-repetition">${icon('brain')} Spaced Repetition</button>
+          <button type="button" class="module-tab" role="tab" aria-selected="false" data-go-tab="focus-mode">${icon('timer')} Focus Mode</button>
+        </div>
+      </div>
+
       <header class="page-header">
         <div>
-          <p class="page-header__eyebrow">Module 3</p>
-          <h1 class="page-header__title">Exams &amp; Revision Planner</h1>
-          <p class="page-header__subtitle">Record your exam dates, pick your available study days, and build a balanced weekly revision schedule.</p>
+          <h1 class="page-header__title">Adaptive Revision Planner</h1>
+          <p class="page-header__subtitle">Record exam dates, detect missed sessions, and preview a revised non-overlapping schedule before applying changes.</p>
         </div>
         <div class="page-header__actions">
           <button type="button" class="btn btn--secondary" data-rp-action="add-exam">${icon('plus')} Add Exam</button>
           <button type="button" class="btn btn--secondary" data-rp-action="add-session">${icon('plus')} Add Session</button>
-          <button type="button" class="btn btn--primary" data-rp-action="generate-plan">${icon('sparkles')} Generate Weekly Plan</button>
+          <button type="button" class="btn btn--primary" data-rp-action="generate-plan">${icon('sparkles')} Generate Revised Plan</button>
         </div>
       </header>
+
+      ${
+        missedAll.length > 0
+          ? `<div class="notice-banner notice-banner--warn" role="status">
+              <span class="notice-banner__icon">${icon('clock')}</span>
+              <div class="notice-banner__body">
+                <strong>${missedAll.length} missed study session${missedAll.length === 1 ? '' : 's'} detected</strong> from the past 2 weeks
+                (${missedAll.slice(0, 2).map((m) => escapeHtml(m.topic)).join(', ')}${missedAll.length > 2 ? ', …' : ''}).
+                Generate a revised schedule to carry them forward safely without overloading any day.
+              </div>
+              <div class="notice-banner__actions">
+                <button type="button" class="btn btn--primary btn--sm" data-rp-action="generate-plan">${icon('refresh')} Review Revised Plan</button>
+              </div>
+            </div>`
+          : ''
+      }
+
+      ${pendingProposal && pendingProposal.weekStart === selectedWeekStart ? renderProposalPanel(pendingProposal, helpers) : ''}
 
       <section class="grid-planner">
         <div class="card">
           <div class="card__header">
             <div>
               <h2 class="card__title">${icon('graduation')} Upcoming Exams</h2>
-              <p class="card__subtitle">Earlier exams are automatically given higher priority</p>
+              <p class="card__subtitle">Earlier exams and low-confidence subjects receive higher priority</p>
             </div>
             <button type="button" class="btn btn--soft btn--sm" data-rp-action="add-exam">${icon('plus')} Add</button>
           </div>
@@ -237,7 +377,7 @@
           <div class="card__header">
             <div>
               <h2 class="card__title">${icon('clock')} Study Availability</h2>
-              <p class="card__subtitle">Used whenever you generate a suggested weekly plan</p>
+              <p class="card__subtitle">Caps daily hours and prevents overlapping study slots</p>
             </div>
           </div>
 
@@ -272,17 +412,58 @@
                   )
                   .join('')}
               </select>
-              <span class="form-hint">Longer tasks split into focused sprints</span>
+              <span class="form-hint">10 min breaks added between slots</span>
             </div>
           </div>
         </div>
       </section>
 
+      <section class="card" aria-labelledby="rp-sr-heading">
+        <div class="card__header">
+          <div>
+            <h2 class="card__title" id="rp-sr-heading">${icon('brain')} Upcoming Spaced-Repetition Reviews</h2>
+            <p class="card__subtitle">Quickly rate recall right here — reviews also feed into your revised schedule</p>
+          </div>
+          <button type="button" class="btn btn--ghost btn--sm" data-go-tab="spaced-repetition">All topics ${icon('arrowRight')}</button>
+        </div>
+        ${
+          dueReviews.length
+            ? `<div class="item-list">
+                ${dueReviews
+                  .map(({ topic, due, conf }) => {
+                    const subj = helpers.getSubject(topic.subjectId);
+                    return `
+                    <div class="sr-inline-row">
+                      <div style="min-width:0;flex:1;">
+                        <div class="font-semibold" style="font-size:0.92rem;">${escapeHtml(topic.title)}</div>
+                        <div class="task-row__meta mt-2" style="margin-top:3px;">
+                          <span class="text-secondary text-sm">${escapeHtml(subj ? subj.name : 'General')}</span>
+                          <span class="badge ${due.daysDiff <= 0 ? 'badge--today' : 'badge--priority-low'}">${escapeHtml(due.label)}</span>
+                          <span class="badge" style="background:${conf.bg};color:${conf.color};">Conf ${topic.confidence || 3}/5</span>
+                        </div>
+                      </div>
+                      <div class="flex flex-wrap gap-2">
+                        <button type="button" class="btn btn--sm sr-rate-btn sr-rate-btn--hard" data-review-topic="${escapeHtml(topic.id)}" data-rating="hard">Hard</button>
+                        <button type="button" class="btn btn--sm sr-rate-btn sr-rate-btn--okay" data-review-topic="${escapeHtml(topic.id)}" data-rating="okay">Okay</button>
+                        <button type="button" class="btn btn--sm sr-rate-btn sr-rate-btn--easy" data-review-topic="${escapeHtml(topic.id)}" data-rating="easy">Easy</button>
+                      </div>
+                    </div>
+                  `;
+                  })
+                  .join('')}
+              </div>`
+            : `<div class="empty-state" style="padding:20px;">
+                <div class="empty-state__title">No spaced-repetition reviews due in the next 3 days</div>
+                <div class="empty-state__text">Add study topics in Spaced Repetition to schedule smart memory checks here.</div>
+                <button type="button" class="btn btn--secondary btn--sm" data-go-tab="spaced-repetition">Open Spaced Repetition</button>
+              </div>`
+        }
+      </section>
+
       <div class="notice-banner" role="note">
         <span class="notice-banner__icon">${icon('info')}</span>
         <div class="notice-banner__body">
-          <strong>This plan is a suggested schedule</strong> created from your upcoming exams, task deadlines, and available study time.
-          Earlier exams are prioritized first. You can edit, reschedule, delete, or mark any session complete to fit your week.
+          <strong>Suggested schedule:</strong> Adaptive plans prioritize missed sessions, due spaced-repetition reviews, low-confidence subjects, and earlier exams within your daily budget. You can review changes first, then edit, reschedule, or mark any session complete.
         </div>
       </div>
 
@@ -313,6 +494,18 @@
       </section>
     `;
 
+    // Wire sub-tabs
+    container.querySelectorAll('[data-go-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => ctx.navigate(btn.getAttribute('data-go-tab')));
+    });
+
+    // Wire spaced repetition quick reviews
+    container.querySelectorAll('[data-review-topic]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        ctx.recordTopicReview(btn.getAttribute('data-review-topic'), btn.getAttribute('data-rating'));
+      });
+    });
+
     // Wire exams
     container.querySelectorAll('[data-rp-action="add-exam"]').forEach((btn) => {
       btn.addEventListener('click', () => ctx.openExamModal());
@@ -326,7 +519,9 @@
 
     // Wire sessions
     container.querySelectorAll('[data-rp-action="add-session"]').forEach((btn) => {
-      btn.addEventListener('click', () => ctx.openSessionModal(null, { defaultDate: today >= weekDates[0] && today <= weekDates[6] ? today : weekDates[0] }));
+      btn.addEventListener('click', () =>
+        ctx.openSessionModal(null, { defaultDate: today >= weekDates[0] && today <= weekDates[6] ? today : weekDates[0] })
+      );
     });
     container.querySelectorAll('[data-toggle-session]').forEach((btn) => {
       btn.addEventListener('click', () => ctx.toggleSessionComplete(btn.getAttribute('data-toggle-session')));
@@ -353,6 +548,7 @@
           next.add(dow);
         }
         state.preferences.availableDays = Array.from(next).sort();
+        pendingProposal = null;
         ctx.commit({ rerender: true });
       });
     });
@@ -375,6 +571,7 @@
       const saveDaily = (val) => {
         const mins = Math.min(600, Math.max(30, Number(val) || 120));
         state.preferences.dailyMinutes = mins;
+        pendingProposal = null;
         ctx.commit({ rerender: true });
       };
       dailyRange.addEventListener('input', (e) => {
@@ -396,50 +593,70 @@
     if (sessionLenSel) {
       sessionLenSel.addEventListener('change', (e) => {
         state.preferences.sessionLengthMinutes = Number(e.target.value) || 45;
+        pendingProposal = null;
         ctx.commit({ rerender: false });
         ui.toast('Preferred session length updated.', 'success');
       });
     }
 
-    // Generate plan
+    // Generate adaptive revised plan (ALWAYS preview first before replacing!)
     container.querySelectorAll('[data-rp-action="generate-plan"]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        if (state.tasks.filter((t) => !t.completed).length === 0 && state.exams.filter((e) => e.date >= today).length === 0) {
-          ui.toast('Add at least one pending task or upcoming exam first.', 'info');
+        const hasWork =
+          state.tasks.some((t) => !t.completed) ||
+          state.exams.some((e) => e.date >= today) ||
+          missedAll.length > 0 ||
+          (state.topics || []).length > 0;
+        if (!hasWork) {
+          ui.toast('Add at least one task, exam, or topic first.', 'info');
           return;
         }
-        const existingIncomplete = weekSessions.filter((s) => !s.completed).length;
-        const doGenerate = () => {
-          const result = generateWeeklyPlan(state, selectedWeekStart, { keepCompleted: true });
-          if (result.error) {
-            ui.toast(result.error, 'error');
-            return;
-          }
-          // Replace only uncompleted sessions inside the selected week
-          state.sessions = state.sessions
-            .filter((s) => !weekSet.has(s.date) || s.completed)
-            .concat(result.sessions);
-          ctx.commit({ rerender: true });
-          const note =
-            result.unscheduledCount > 0
-              ? ` (${result.unscheduledCount} extra item${result.unscheduledCount === 1 ? '' : 's'} didn't fit this week's budget.)`
-              : '';
-          ui.toast(
-            `Suggested plan ready: ${result.sessions.length} session${result.sessions.length === 1 ? '' : 's'} scheduled.${note}`,
-            'success'
-          );
-        };
-
-        if (existingIncomplete > 0) {
-          ui.confirm({
-            title: 'Regenerate this week’s suggested plan?',
-            message: `This will replace ${existingIncomplete} uncompleted session${existingIncomplete === 1 ? '' : 's'} in ${formatWeekRange(selectedWeekStart)} while keeping any sessions you already completed.`,
-            confirmLabel: 'Generate Plan',
-            onConfirm: doGenerate,
-          });
-        } else {
-          doGenerate();
+        const targetStart = selectedWeekStart;
+        const result = generateAdaptivePlan(state, targetStart);
+        if (result.error) {
+          ui.toast(result.error, 'error');
+          return;
         }
+        pendingProposal = {
+          weekStart: targetStart,
+          weekSet: new Set(getWeekDates(targetStart)),
+          result,
+        };
+        render(container, ctx);
+        const panel = container.querySelector('#adaptive-proposal-panel');
+        if (panel) panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        ui.toast('Draft revised plan ready — review the changes and accept to apply.', 'info');
+      });
+    });
+
+    // Accept or discard proposal
+    container.querySelectorAll('[data-proposal-action="discard"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        pendingProposal = null;
+        render(container, ctx);
+        ui.toast('Suggested changes discarded. Your current plan is unchanged.', 'info');
+      });
+    });
+    container.querySelectorAll('[data-proposal-action="accept"]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (!pendingProposal) return;
+        const { weekSet: pWeekSet, result } = pendingProposal;
+        const carriedSet = new Set(result.missedCarriedIds || []);
+        // Preserve completed sessions + sessions outside target week (except carried-forward missed ones)
+        state.sessions = state.sessions
+          .filter((s) => {
+            if (s.completed) return true;
+            if (carriedSet.has(s.id)) return false;
+            if (pWeekSet.has(s.date)) return false;
+            return true;
+          })
+          .concat(result.sessions);
+        pendingProposal = null;
+        ctx.commit({ rerender: true });
+        ui.toast(
+          `Revised plan accepted: ${result.sessions.length} non-overlapping session${result.sessions.length === 1 ? '' : 's'} scheduled.`,
+          'success'
+        );
       });
     });
 
@@ -447,6 +664,7 @@
     container.querySelectorAll('[data-week-shift]').forEach((btn) => {
       btn.addEventListener('click', () => {
         selectedWeekStart = addDaysISO(selectedWeekStart, Number(btn.getAttribute('data-week-shift')));
+        pendingProposal = null;
         render(container, ctx);
       });
     });
@@ -454,6 +672,7 @@
     if (todayBtn) {
       todayBtn.addEventListener('click', () => {
         selectedWeekStart = startOfWeekISO(todayISO());
+        pendingProposal = null;
         render(container, ctx);
       });
     }

@@ -15,8 +15,14 @@
     dashboard: { title: 'Dashboard & Settings — StudySprint', navGroup: 'dashboard', view: () => views.dashboard },
     settings: { title: 'Settings — Dashboard & Settings — StudySprint', navGroup: 'dashboard', view: () => views.settings },
     'subjects-tasks': { title: 'Subjects & Tasks — StudySprint', navGroup: 'subjects-tasks', view: () => views.subjectsTasks },
+    confidence: { title: 'Confidence Tracker — Subjects & Tasks — StudySprint', navGroup: 'subjects-tasks', view: () => views.confidence },
     'revision-plan': { title: 'Revision Planner — StudySprint', navGroup: 'revision-plan', view: () => views.revisionPlanner },
+    'spaced-repetition': { title: 'Spaced Repetition — Revision Planner — StudySprint', navGroup: 'revision-plan', view: () => views.spacedRepetition },
+    'focus-mode': { title: 'Focus Mode — Revision Planner — StudySprint', navGroup: 'revision-plan', view: () => views.focusMode },
     progress: { title: 'Progress Tracking — StudySprint', navGroup: 'progress', view: () => views.progress },
+    'exam-readiness': { title: 'Exam Readiness — Progress Tracking — StudySprint', navGroup: 'progress', view: () => views.examReadiness },
+    'weekly-report': { title: 'Weekly Study Report — Progress Tracking — StudySprint', navGroup: 'progress', view: () => views.weeklyReport },
+    milestones: { title: 'Study Milestones — Progress Tracking — StudySprint', navGroup: 'progress', view: () => views.milestones },
   };
 
   let state = storage.load();
@@ -81,6 +87,13 @@
     document.title = route.title;
     updateChrome();
     route.view().render(main, ctx);
+    const activeTab = main.querySelector('.module-tab.is-active');
+    const tabsWrap = activeTab ? activeTab.closest('.module-tabs') : null;
+    if (activeTab && tabsWrap && tabsWrap.scrollWidth > tabsWrap.clientWidth) {
+      const targetLeft =
+        activeTab.offsetLeft - tabsWrap.offsetLeft - (tabsWrap.clientWidth - activeTab.offsetWidth) / 2;
+      tabsWrap.scrollLeft = Math.max(0, Math.min(tabsWrap.scrollWidth - tabsWrap.clientWidth, targetLeft));
+    }
   }
 
   function navigate(routeKey) {
@@ -213,6 +226,8 @@
         state.tasks = state.tasks.filter((t) => t.subjectId !== subjectId);
         state.exams = state.exams.filter((e) => e.subjectId !== subjectId);
         state.sessions = state.sessions.filter((s) => s.subjectId !== subjectId);
+        state.topics = (state.topics || []).filter((t) => t.subjectId !== subjectId);
+        state.reviewHistory = (state.reviewHistory || []).filter((r) => r.subjectId !== subjectId);
         commit({ rerender: true });
         ui.toast(`Deleted "${subj.name}".`, 'success');
       },
@@ -628,11 +643,157 @@
     });
   }
 
+  /* ================= Study Topic Modal, Confidence & Spaced Repetition ================= */
+  function openTopicModal(topicId) {
+    if (state.subjects.length === 0) {
+      ui.confirm({
+        title: 'Add a subject first',
+        message: 'Study topics belong to a subject. Would you like to create a subject now?',
+        confirmLabel: 'Add Subject',
+        onConfirm: () => openSubjectModal(),
+      });
+      return;
+    }
+
+    const existing = topicId ? (state.topics || []).find((t) => t.id === topicId) : null;
+    const { CONFIDENCE_LEVELS } = global.StudySprint.sr;
+
+    ui.open(
+      existing ? 'Edit Study Topic' : 'Add Study Topic',
+      `
+      <form id="topic-form" novalidate>
+        <div class="form-grid">
+          <div class="form-group form-group--full">
+            <label class="form-label" for="topic-title">Topic title *</label>
+            <input type="text" id="topic-title" name="title" class="input" maxlength="90" placeholder="e.g., AVL Tree Rotations" value="${escapeHtml(existing?.title || '')}" required />
+            <span class="form-error" data-error-for="title" hidden></span>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="topic-subject">Subject *</label>
+            <select id="topic-subject" name="subjectId" class="select" required>
+              ${state.subjects
+                .map(
+                  (s) =>
+                    `<option value="${escapeHtml(s.id)}" ${(existing?.subjectId || state.subjects[0].id) === s.id ? 'selected' : ''}>${escapeHtml(s.name)}</option>`
+                )
+                .join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="topic-conf">Confidence level</label>
+            <select id="topic-conf" name="confidence" class="select">
+              ${CONFIDENCE_LEVELS.map(
+                (lvl) =>
+                  `<option value="${lvl.value}" ${(Number(existing?.confidence) || 3) === lvl.value ? 'selected' : ''}>${lvl.value}/5 — ${escapeHtml(lvl.label)}</option>`
+              ).join('')}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="topic-next">Next review date</label>
+            <input type="date" id="topic-next" name="nextReviewDate" class="input" value="${escapeHtml(existing?.nextReviewDate || todayISO())}" />
+          </div>
+          <div class="form-group form-group--full">
+            <label class="form-label" for="topic-notes">Notes / key points (optional)</label>
+            <textarea id="topic-notes" name="notes" class="textarea" maxlength="300" placeholder="Formulas, definitions, or concepts to test yourself on...">${escapeHtml(existing?.notes || '')}</textarea>
+          </div>
+        </div>
+        <div class="form-actions">
+          <button type="button" class="btn btn--secondary" data-modal-cancel>Cancel</button>
+          <button type="submit" class="btn btn--primary">${existing ? 'Save Changes' : 'Add Topic'}</button>
+        </div>
+      </form>
+      `
+    );
+
+    const form = document.getElementById('topic-form');
+    form.querySelector('[data-modal-cancel]').addEventListener('click', ui.close);
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      ui.clearErrors(form);
+      const title = form.title.value.trim();
+      const subjectId = form.subjectId.value;
+      const confidence = Math.min(5, Math.max(1, Number(form.confidence.value) || 3));
+      const nextReviewDate = form.nextReviewDate.value || todayISO();
+      const notes = form.notes.value.trim();
+
+      if (!title) {
+        ui.setFieldError(form, 'title', 'Please enter a topic title.');
+        return;
+      }
+
+      state.topics = Array.isArray(state.topics) ? state.topics : [];
+      if (existing) {
+        existing.title = title;
+        existing.subjectId = subjectId;
+        existing.confidence = confidence;
+        existing.nextReviewDate = nextReviewDate;
+        existing.notes = notes;
+        existing.isSample = false;
+        ui.toast(`Updated topic "${title}".`, 'success');
+      } else {
+        state.topics.push({
+          id: uid('topic'),
+          subjectId,
+          title,
+          notes,
+          confidence,
+          repetitionCount: 0,
+          intervalDays: 0,
+          lastReviewedAt: null,
+          nextReviewDate,
+          lastRating: null,
+          isSample: false,
+        });
+        ui.toast(`Added topic "${title}".`, 'success');
+      }
+      ui.close();
+      commit({ rerender: true });
+    });
+  }
+
+  function deleteTopic(topicId) {
+    const topic = (state.topics || []).find((t) => t.id === topicId);
+    if (!topic) return;
+    ui.confirm({
+      title: 'Delete study topic?',
+      message: `Remove "${topic.title}" from your topics and review queue?`,
+      confirmLabel: 'Delete Topic',
+      destructive: true,
+      onConfirm: () => {
+        state.topics = (state.topics || []).filter((t) => t.id !== topicId);
+        state.reviewHistory = (state.reviewHistory || []).filter((r) => r.topicId !== topicId);
+        commit({ rerender: true });
+        ui.toast('Study topic deleted.', 'success');
+      },
+    });
+  }
+
+  function updateTopicConfidence(topicId, ratingValue) {
+    const topic = (state.topics || []).find((t) => t.id === topicId);
+    if (!topic) return;
+    const val = Math.min(5, Math.max(1, Number(ratingValue) || 3));
+    topic.confidence = val;
+    topic.isSample = false;
+    commit({ rerender: true });
+    const meta = global.StudySprint.sr.getConfidenceMeta(val);
+    ui.toast(`Confidence set to ${val}/5 (${meta.label}) for "${topic.title}".`, 'success');
+  }
+
+  function recordTopicReview(topicId, rating) {
+    const result = global.StudySprint.sr.applyReview(state, topicId, rating);
+    if (!result) return;
+    commit({ rerender: true });
+    ui.toast(
+      `Rated "${result.topic.title}" as ${rating}. Next review in ${result.calc.nextIntervalDays} day${result.calc.nextIntervalDays === 1 ? '' : 's'} (${result.calc.nextReviewDate}).`,
+      'success'
+    );
+  }
+
   /* ================= Sample Data & Reset Confirmations ================= */
   function confirmRemoveSampleData() {
     ui.confirm({
       title: 'Remove sample data?',
-      message: 'This will remove all pre-loaded example subjects, tasks, exams, and sessions while keeping any items you created yourself.',
+      message: 'This will remove all pre-loaded example subjects, tasks, exams, sessions, topics, and reviews while keeping any items you created yourself.',
       confirmLabel: 'Remove Sample Data',
       destructive: true,
       onConfirm: () => {
@@ -641,6 +802,8 @@
         state.tasks = state.tasks.filter((t) => !t.isSample && validSubjects.has(t.subjectId));
         state.exams = state.exams.filter((e) => !e.isSample && validSubjects.has(e.subjectId));
         state.sessions = state.sessions.filter((s) => !s.isSample && validSubjects.has(s.subjectId));
+        state.topics = (state.topics || []).filter((t) => !t.isSample && validSubjects.has(t.subjectId));
+        state.reviewHistory = (state.reviewHistory || []).filter((r) => !r.isSample && validSubjects.has(r.subjectId));
         state.hasSampleData = false;
         state.sampleBannerDismissed = true;
         commit({ rerender: true });
@@ -689,6 +852,10 @@
     openSessionModal,
     toggleSessionComplete,
     deleteSession,
+    openTopicModal,
+    deleteTopic,
+    updateTopicConfidence,
+    recordTopicReview,
     confirmRemoveSampleData,
     confirmResetSampleData,
     confirmClearAllData,
